@@ -81,13 +81,13 @@ bool VisualPoint::getCloseViewObs(const Vector3d &framepos, Feature *&ftr, const
 
   // if(pixel_dist > 200)
   // {
-  //   ROS_ERROR("The pixel dist exceeds 200.");
+  //   RCLCPP_ERROR(rclcpp::get_logger("fast_livo"), "The pixel dist exceeds 200.");
   //   return false;
   // }
 
   if (min_cos_angle < 0.5) // assume that observations larger than 60° are useless 0.5
   {
-    // ROS_ERROR("The obseved angle is larger than 60°.");
+    // RCLCPP_ERROR(rclcpp::get_logger("fast_livo"), "The obseved angle is larger than 60°.");
     return false;
   }
 

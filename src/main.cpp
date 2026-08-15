@@ -2,11 +2,20 @@
 
 int main(int argc, char **argv)
 {
-  ros::init(argc, argv, "laserMapping");
-  ros::NodeHandle nh;
-  image_transport::ImageTransport it(nh);
-  LIVMapper mapper(nh); 
-  mapper.initializeSubscribersAndPublishers(nh, it);
-  mapper.run();
+  rclcpp::init(argc, argv);
+
+  auto mapper = std::make_shared<LIVMapper>();
+
+  // The mapping loop pulls synchronized packages itself, so the callbacks are served
+  // by an executor running on its own thread (the ROS 1 code called ros::spinOnce()).
+  rclcpp::executors::MultiThreadedExecutor executor;
+  executor.add_node(mapper);
+  std::thread spin_thread([&executor]() { executor.spin(); });
+
+  mapper->run();
+
+  executor.cancel();
+  if (spin_thread.joinable()) spin_thread.join();
+  rclcpp::shutdown();
   return 0;
 }

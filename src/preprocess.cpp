@@ -12,6 +12,9 @@ which is included as part of this source code package.
 
 #include "preprocess.h"
 
+#include <cmath>
+#include <cstring>
+
 #define RETURN0 0x00
 #define RETURN0AND1 0x10
 
@@ -51,13 +54,15 @@ void Preprocess::set(bool feat_en, int lid_type, double bld, int pfilt_num)
   point_filter_num = pfilt_num;
 }
 
-void Preprocess::process(const livox_ros_driver::CustomMsg::ConstPtr &msg, PointCloudXYZI::Ptr &pcl_out)
+#ifdef FAST_LIVO_LIVOX_ENABLED
+void Preprocess::process(const livox_ros_driver2::msg::CustomMsg::ConstSharedPtr &msg, PointCloudXYZI::Ptr &pcl_out)
 {
   avia_handler(msg);
   *pcl_out = pl_surf;
 }
+#endif
 
-void Preprocess::process(const sensor_msgs::PointCloud2::ConstPtr &msg, PointCloudXYZI::Ptr &pcl_out)
+void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg, PointCloudXYZI::Ptr &pcl_out)
 {
   switch (lidar_type)
   {
@@ -85,14 +90,84 @@ void Preprocess::process(const sensor_msgs::PointCloud2::ConstPtr &msg, PointClo
     robosense_handler(msg);
     break;
 
+  case GENERIC:
   default:
-    printf("Error LiDAR Type: %d \n", lidar_type);
+    default_handler(msg);
     break;
   }
   *pcl_out = pl_surf;
 }
 
-void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
+// Generic sensor_msgs/PointCloud2 input: only x/y/z are required. Used for LiDARs whose
+// driver publishes no ring/timestamp fields, e.g. the Isaac Sim RTX LiDAR. An optional
+// float32 "time"/"t" field (per-point offset in seconds) is used for deskewing; without
+// it every point of a scan is stamped with the scan time and deskewing is disabled.
+void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
+{
+  pl_surf.clear();
+  pl_corn.clear();
+  pl_full.clear();
+
+  pcl::PointCloud<pcl::PointXYZ> pl_orig;
+  pcl::fromROSMsg(*msg, pl_orig);
+  const int plsize = pl_orig.points.size();
+  if (plsize == 0) return;
+  pl_surf.reserve(plsize);
+
+  int time_offset = -1;
+  int intensity_offset = -1;
+  for (const auto &f : msg->fields)
+  {
+    if ((f.name == "time" || f.name == "t") && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
+      time_offset = static_cast<int>(f.offset);
+    else if (f.name == "intensity" && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
+      intensity_offset = static_cast<int>(f.offset);
+  }
+  if (time_offset < 0)
+  {
+    static bool warned = false;
+    if (!warned)
+    {
+      warned = true;
+      printf("[ Preprocess ] Cloud has no per-point time field; scan deskew is disabled.\n");
+    }
+  }
+
+  int valid_num = 0;
+  for (int i = 0; i < plsize; i++)
+  {
+    if (++valid_num % point_filter_num != 0) continue;
+
+    PointType added_pt;
+    added_pt.x = pl_orig.points[i].x;
+    added_pt.y = pl_orig.points[i].y;
+    added_pt.z = pl_orig.points[i].z;
+    added_pt.normal_x = 0;
+    added_pt.normal_y = 0;
+    added_pt.normal_z = 0;
+    added_pt.intensity = 0.f;
+    added_pt.curvature = 0.f;
+
+    if (!std::isfinite(added_pt.x) || !std::isfinite(added_pt.y) || !std::isfinite(added_pt.z)) continue;
+
+    const uint8_t *raw = msg->data.data() + static_cast<size_t>(i) * msg->point_step;
+    if (intensity_offset >= 0) std::memcpy(&added_pt.intensity, raw + intensity_offset, sizeof(float));
+    if (time_offset >= 0)
+    {
+      float dt = 0.f;
+      std::memcpy(&dt, raw + time_offset, sizeof(dt));
+      added_pt.curvature = dt * 1000.f; // curvature carries the offset time in ms
+    }
+
+    if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z < blind_sqr) continue;
+
+    pl_surf.points.push_back(added_pt);
+  }
+  printf("[ Preprocess ] Input point number: %d, output: %zu \n", plsize, pl_surf.points.size());
+}
+
+#ifdef FAST_LIVO_LIVOX_ENABLED
+void Preprocess::avia_handler(const livox_ros_driver2::msg::CustomMsg::ConstSharedPtr &msg)
 {
   pl_surf.clear();
   pl_corn.clear();
@@ -179,7 +254,7 @@ void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
           pl_full[i].curvature = fabs(pl_full[i].curvature) < 1.0 ? pl_full[i].curvature : 0.0;
         else
         {
-          // if(fabs(pl_full[i].curvature - pl_full[i - 1].curvature) > 1.0) ROS_ERROR("time jump: %f", fabs(pl_full[i].curvature - pl_full[i - 1].curvature));
+          // if(fabs(pl_full[i].curvature - pl_full[i - 1].curvature) > 1.0) RCLCPP_ERROR(rclcpp::get_logger("fast_livo"), "time jump: %f", fabs(pl_full[i].curvature - pl_full[i - 1].curvature));
           pl_full[i].curvature = fabs(pl_full[i].curvature - pl_full[i - 1].curvature) < 1.0
                                      ? pl_full[i].curvature
                                      : pl_full[i - 1].curvature + 0.004166667f; // float(100/24000)
@@ -199,8 +274,9 @@ void Preprocess::avia_handler(const livox_ros_driver::CustomMsg::ConstPtr &msg)
   }
   printf("[ Preprocess ] Output point number: %zu \n", pl_surf.points.size());
 }
+#endif
 
-void Preprocess::l515_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::l515_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
   pl_corn.clear();
@@ -211,7 +287,7 @@ void Preprocess::l515_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
   pl_corn.reserve(plsize);
   pl_surf.reserve(plsize);
 
-  double time_stamp = msg->header.stamp.toSec();
+  double time_stamp = get_time_sec(msg->header.stamp);
   // cout << "===================================" << endl;
   // printf("Pt size = %d, N_SCANS = %d\r\n", plsize, N_SCANS);
   for (int i = 0; i < pl_orig.points.size(); i++)
@@ -236,11 +312,11 @@ void Preprocess::l515_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
   }
 
   cout << "pl size:: " << pl_orig.points.size() << endl;
-  // pub_func(pl_surf, pub_full, msg->header.stamp);
-  // pub_func(pl_surf, pub_corn, msg->header.stamp);
+  // pub_func(pl_surf, pub_full, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_corn, get_time_sec(msg->header.stamp);
 }
 
-void Preprocess::oust64_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::oust64_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
   pl_corn.clear();
@@ -302,7 +378,7 @@ void Preprocess::oust64_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
   }
   else
   {
-    double time_stamp = msg->header.stamp.toSec();
+    double time_stamp = get_time_sec(msg->header.stamp);
     // cout << "===================================" << endl;
     // printf("Pt size = %d, N_SCANS = %d\r\n", plsize, N_SCANS);
     for (int i = 0; i < pl_orig.points.size(); i++)
@@ -337,13 +413,13 @@ void Preprocess::oust64_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
       return a.curvature < b.curvature;
     });
   }
-  // pub_func(pl_surf, pub_full, msg->header.stamp);
-  // pub_func(pl_surf, pub_corn, msg->header.stamp);
+  // pub_func(pl_surf, pub_full, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_corn, get_time_sec(msg->header.stamp);
 }
 
 #define MAX_LINE_NUM 64
 
-void Preprocess::velodyne_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::velodyne_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
   pl_corn.clear();
@@ -506,12 +582,12 @@ void Preprocess::velodyne_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
       }
     }
   }
-  // pub_func(pl_surf, pub_full, msg->header.stamp);
-  // pub_func(pl_surf, pub_surf, msg->header.stamp);
-  // pub_func(pl_surf, pub_corn, msg->header.stamp);
+  // pub_func(pl_surf, pub_full, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_surf, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_corn, get_time_sec(msg->header.stamp);
 }
 
-void Preprocess::Pandar128_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::Pandar128_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
 
@@ -563,7 +639,7 @@ void Preprocess::Pandar128_handler(const sensor_msgs::PointCloud2::ConstPtr &msg
   // cout << GREEN << "pl_surf.points[31000].timestamp: " << pl_surf.points[31000].curvature << RESET << endl;
 }
 
-void Preprocess::xt32_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::xt32_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
   pl_corn.clear();
@@ -702,12 +778,12 @@ void Preprocess::xt32_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
       }
     }
   }
-  // pub_func(pl_surf, pub_full, msg->header.stamp);
-  // pub_func(pl_surf, pub_surf, msg->header.stamp);
-  // pub_func(pl_surf, pub_corn, msg->header.stamp);
+  // pub_func(pl_surf, pub_full, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_surf, get_time_sec(msg->header.stamp);
+  // pub_func(pl_surf, pub_corn, get_time_sec(msg->header.stamp);
 }
 
-void Preprocess::robosense_handler(const sensor_msgs::PointCloud2::ConstPtr &msg)
+void Preprocess::robosense_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
 
@@ -977,16 +1053,6 @@ void Preprocess::give_feature(pcl::PointCloud<PointType> &pl, vector<orgtype> &t
       last_surface = -1;
     }
   }
-}
-
-void Preprocess::pub_func(PointCloudXYZI &pl, const ros::Time &ct)
-{
-  pl.height = 1;
-  pl.width = pl.size();
-  sensor_msgs::PointCloud2 output;
-  pcl::toROSMsg(pl, output);
-  output.header.frame_id = "livox";
-  output.header.stamp = ct;
 }
 
 int Preprocess::plane_judge(const PointCloudXYZI &pl, vector<orgtype> &types, uint i_cur, uint &i_nex, Eigen::Vector3d &curr_direct)

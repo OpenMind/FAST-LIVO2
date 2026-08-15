@@ -48,7 +48,7 @@ struct Feature
   
   ~Feature()
   {
-    // ROS_WARN("The feature %d has been destructed.", id_);
+    // RCLCPP_WARN(rclcpp::get_logger("fast_livo"), "The feature %d has been destructed.", id_);
     delete[] patch_;
   }
 };

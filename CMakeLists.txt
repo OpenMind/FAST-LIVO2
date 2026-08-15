@@ -1,7 +1,9 @@
-cmake_minimum_required(VERSION 2.8.3)
+cmake_minimum_required(VERSION 3.8)
 project(fast_livo)
 
-set(CMAKE_BUILD_TYPE "Release")
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
 message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
 
 set(CMAKE_CXX_STANDARD 17)
@@ -31,8 +33,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")
   add_definitions(-DARM_ARCH)
 else()
   # x86-64 (Intel/AMD) optimizations
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops") #-flto
-  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops") 
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops")
+  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops")
   add_definitions(-DX86_ARCH)
 endif()
 
@@ -44,7 +46,6 @@ include(ProcessorCount)
 ProcessorCount(N)
 message(STATUS "Processor count: ${N}")
 
-# Set the number of cores for multithreading
 if(N GREATER 4)
   math(EXPR PROC_NUM "4")
   add_definitions(-DMP_EN -DMP_PROC_NUM=${PROC_NUM})
@@ -58,7 +59,6 @@ else()
   message(STATUS "Single core detected. Multithreading disabled.")
 endif()
 
-# Check for OpenMP support
 find_package(OpenMP QUIET)
 if(OpenMP_CXX_FOUND)
   message(STATUS "OpenMP found")
@@ -67,81 +67,129 @@ else()
   message(STATUS "OpenMP not found, proceeding without it")
 endif()
 
-# Check for mimalloc support
 find_package(mimalloc QUIET)
-if(mimalloc_FOUND)
-  message(STATUS "mimalloc found")
-else()
-  message(STATUS "mimalloc not found, proceeding without it")
-endif()
 
-# Find catkin and required dependencies
-find_package(catkin REQUIRED COMPONENTS
+# ---------------------------- ROS 2 dependencies ---------------------------- #
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(builtin_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
+find_package(visualization_msgs REQUIRED)
+find_package(tf2 REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(tf2_geometry_msgs REQUIRED)
+find_package(pcl_ros REQUIRED)
+find_package(pcl_conversions REQUIRED)
+find_package(cv_bridge REQUIRED)
+find_package(image_transport REQUIRED)
+
+set(dependencies
+  rclcpp
+  builtin_interfaces
   geometry_msgs
   nav_msgs
   sensor_msgs
-  roscpp
-  rospy
   std_msgs
+  std_srvs
+  visualization_msgs
+  tf2
+  tf2_ros
+  tf2_geometry_msgs
   pcl_ros
-  tf
-  message_generation
-  eigen_conversions
-  vikit_common
-  vikit_ros
+  pcl_conversions
   cv_bridge
   image_transport
 )
 
+# The Livox CustomMsg input is optional: without livox_ros_driver2 the node still
+# builds and handles every sensor_msgs/PointCloud2 LiDAR type.
+find_package(livox_ros_driver2 QUIET)
+if(livox_ros_driver2_FOUND)
+  message(STATUS "livox_ros_driver2 found: Livox CustomMsg input enabled")
+  add_definitions(-DFAST_LIVO_LIVOX_ENABLED)
+  list(APPEND dependencies livox_ros_driver2)
+else()
+  message(WARNING "livox_ros_driver2 not found: building without Livox CustomMsg support (preprocess.lidar_type=1 will be unavailable)")
+endif()
+
 find_package(Eigen3 REQUIRED)
 find_package(PCL REQUIRED)
 find_package(OpenCV REQUIRED)
-find_package(Sophus REQUIRED)
-find_package(Boost REQUIRED COMPONENTS thread)
 
-set(Sophus_LIBRARIES libSophus.so)
+message(STATUS "Eigen: ${EIGEN3_INCLUDE_DIR}")
+message(STATUS "PCL: ${PCL_INCLUDE_DIRS}")
+message(STATUS "OpenCV: ${OpenCV_INCLUDE_DIRS}")
 
-# Define the catkin package
-catkin_package(
-  CATKIN_DEPENDS geometry_msgs nav_msgs roscpp rospy std_msgs message_runtime cv_bridge vikit_common vikit_ros image_transport
-  DEPENDS EIGEN3 PCL OpenCV Sophus
-)
-
-# Include directories for dependencies
 include_directories(
-  ${catkin_INCLUDE_DIRS}
   ${EIGEN3_INCLUDE_DIR}
   ${PCL_INCLUDE_DIRS}
   ${OpenCV_INCLUDE_DIRS}
-  ${Sophus_INCLUDE_DIRS}
   include
 )
 
-# Add libraries
+# Vendored subset of rpg_vikit (the upstream package is catkin only)
+add_library(vikit_min
+  src/vikit/pinhole_camera.cpp
+  src/vikit/equidistant_camera.cpp
+  src/vikit/vision.cpp
+)
+target_link_libraries(vikit_min ${OpenCV_LIBRARIES})
+
 add_library(vio src/vio.cpp src/frame.cpp src/visual_point.cpp)
+ament_target_dependencies(vio ${dependencies})
+
 add_library(lio src/voxel_map.cpp)
+ament_target_dependencies(lio ${dependencies})
+
 add_library(pre src/preprocess.cpp)
+ament_target_dependencies(pre ${dependencies})
+
 add_library(imu_proc src/IMU_Processing.cpp)
+ament_target_dependencies(imu_proc ${dependencies})
+
 add_library(laser_mapping src/LIVMapper.cpp)
+ament_target_dependencies(laser_mapping ${dependencies})
 
-# Add the main executable
 add_executable(fastlivo_mapping src/main.cpp)
+ament_target_dependencies(fastlivo_mapping ${dependencies})
 
-# Link libraries to the executable
 target_link_libraries(fastlivo_mapping
   laser_mapping
   vio
   lio
   pre
   imu_proc
-  ${catkin_LIBRARIES}
+  vikit_min
   ${PCL_LIBRARIES}
   ${OpenCV_LIBRARIES}
-  ${Sophus_LIBRARIES}
-  ${Boost_LIBRARIES}
 )
 
-# Link mimalloc if found
+if(OpenMP_CXX_FOUND)
+  target_link_libraries(fastlivo_mapping OpenMP::OpenMP_CXX)
+endif()
+
 if(mimalloc_FOUND)
+  message(STATUS "mimalloc found")
   target_link_libraries(fastlivo_mapping mimalloc)
 endif()
+
+# ---------------------------------- Install --------------------------------- #
+install(TARGETS fastlivo_mapping
+  DESTINATION lib/${PROJECT_NAME}
+)
+
+install(TARGETS vikit_min vio lio pre imu_proc laser_mapping
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+
+install(DIRECTORY config launch rviz_cfg
+  DESTINATION share/${PROJECT_NAME}
+)
+
+ament_package()

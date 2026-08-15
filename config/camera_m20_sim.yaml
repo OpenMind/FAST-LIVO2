@@ -1,0 +1,23 @@
+/**:
+  ros__parameters:
+    # M20 front RGB camera in Isaac Sim (/camera/m20/image_raw).
+    #
+    # The simulator publishes no CameraInfo for this topic, so the intrinsics below are
+    # the Isaac Sim USD camera defaults for a 640x480 render product:
+    #   focal length 24 mm, horizontal aperture 20.955 mm, square pixels
+    #   fx = fy = 640 * 24 / 20.955 = 733.1, principal point at the image centre
+    #   -> horizontal FOV ~47.5 deg
+    # If the camera prim's focalLength/aperture are changed in isaac_sim/utils.py, update
+    # fx/fy accordingly. The render has no lens distortion.
+    cam_model: Pinhole
+    cam_width: 640
+    cam_height: 480
+    scale: 1.0
+    cam_fx: 733.1
+    cam_fy: 733.1
+    cam_cx: 320.0
+    cam_cy: 240.0
+    cam_d0: 0.0
+    cam_d1: 0.0
+    cam_d2: 0.0
+    cam_d3: 0.0

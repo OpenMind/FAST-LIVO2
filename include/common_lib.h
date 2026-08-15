@@ -17,13 +17,38 @@ which is included as part of this source code package.
 #include <utils/types.h>
 #include <utils/color.h>
 #include <opencv2/opencv.hpp>
-#include <sensor_msgs/Imu.h>
-#include <sophus/se3.h>
-#include <tf/transform_broadcaster.h>
+#include <geometry_msgs/msg/quaternion.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <sensor_msgs/msg/imu.hpp>
+#include <utils/sophus_se3.h>
 
 using namespace std;
 using namespace Eigen;
 using namespace Sophus;
+
+/// Seconds since epoch of a ROS 2 message stamp (the ROS 1 `stamp.toSec()`).
+inline double get_time_sec(const builtin_interfaces::msg::Time &time) { return rclcpp::Time(time).seconds(); }
+
+/// ROS 2 stamp from seconds since epoch (the ROS 1 `ros::Time().fromSec()`).
+inline rclcpp::Time get_ros_time(double timestamp)
+{
+  const int32_t sec = static_cast<int32_t>(std::floor(timestamp));
+  const uint32_t nanosec = static_cast<uint32_t>((timestamp - sec) * 1e9);
+  return rclcpp::Time(sec, nanosec);
+}
+
+/// Replacement of the ROS 1 `tf::createQuaternionMsgFromRollPitchYaw`.
+inline geometry_msgs::msg::Quaternion createQuaternionMsgFromRollPitchYaw(double roll, double pitch, double yaw)
+{
+  const Eigen::Quaterniond q = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitY()) *
+                               Eigen::AngleAxisd(roll, Eigen::Vector3d::UnitX());
+  geometry_msgs::msg::Quaternion out;
+  out.x = q.x();
+  out.y = q.y();
+  out.z = q.z();
+  out.w = q.w();
+  return out;
+}
 
 #define print_line std::cout << __FILE__ << ", " << __LINE__ << std::endl;
 #define G_m_s2 (9.81)   // Gravaty const in GuangDong/China
@@ -37,6 +62,7 @@ using namespace Sophus;
 
 enum LID_TYPE
 {
+  GENERIC = 0, // any sensor_msgs/PointCloud2 with x/y/z (e.g. Isaac Sim RTX LiDAR)
   AVIA = 1,
   VELO16 = 2,
   OUST64 = 3,
@@ -63,7 +89,7 @@ struct MeasureGroup
 {
   double vio_time;
   double lio_time;
-  deque<sensor_msgs::Imu::ConstPtr> imu;
+  deque<sensor_msgs::msg::Imu::ConstSharedPtr> imu;
   cv::Mat img;
   MeasureGroup()
   {
