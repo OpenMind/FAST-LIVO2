@@ -1,0 +1,129 @@
+/**:
+  ros__parameters:
+    # ------------------------------------------------------------------------
+    # DeepRobotics M20 - real robot.
+    #
+    # Live sensors (verified 2026-08-19):
+    #   /lidar_points_front  MEMS rosette LiDAR, PointCloud2 x/y/z/intensity/ring/
+    #                        timestamp(float64, absolute s), ~48k pts/scan @ ~10 Hz,
+    #                        frame lidar_front, sensor-data QoS
+    #   /IMU                 sensor_msgs/Imu, 200 Hz, m/s^2, frame imu_link
+    #   /camera/front/image_raw  mono8 1280x720 @ 30 Hz, sensor-data QoS
+    #
+    # Clock check (2026-08-19, after the camera driver sync fix): all three sensors
+    # share one clock. stamp-minus-arrival medians: IMU 0.000 s, LiDAR -0.102 s
+    # (= scan duration, stamped at scan start), camera -0.046 s (normal capture ->
+    # publish latency at 30 Hz). The camera driver previously stamped ~+1.8 s ahead
+    # and drifted per restart; if sync ever regresses, re-measure with
+    # stamp-minus-arrival on /camera/front/image_raw and set img_time_offset again.
+    # ------------------------------------------------------------------------
+    common:
+      img_topic: "/camera/front/image_raw"
+      lid_topic: "/lidar_points_front"
+      imu_topic: "/IMU"
+      img_en: 1                 # 0 -> LiDAR-inertial only (no camera, no colored map)
+      lidar_en: 1
+      ros_driver_bug_fix: false
+
+    extrin_calib:
+      # LiDAR -> IMU: p_imu = extrinsic_R * p_lidar + extrinsic_T.
+      # From the robot's /tf_static: base_link -> lidar_front is (0.32028, 0, -0.013)
+      # with quaternion (0.7071, 0, 0.7071, 0), i.e. exactly this matrix. The IMU
+      # (frame imu_link) sits at base_link with no offset, same as in the simulator.
+      extrinsic_T: [0.32028, 0.0, -0.013]
+      extrinsic_R: [0.0,  0.0, 1.0,
+                    0.0, -1.0, 0.0,
+                    1.0,  0.0, 0.0]
+      # Camera <- LiDAR: p_cam = Rcl * p_lidar + Pcl.
+      # From FAST-Calib, output/single_calib_result.txt (2026-08-18, RMSE 4.8 mm,
+      # verified by projecting the cloud onto the image).
+      Rcl: [  0.012546, -0.978501, -0.205861,
+              0.938667, -0.059425,  0.339666,
+             -0.344597, -0.197496,  0.917741]
+      Pcl: [0.268085, 0.169148, 0.350226]
+
+    time_offset:
+      imu_time_offset: 0.0
+      img_time_offset: 0.0      # camera driver now syncs to LiDAR/IMU clock (fixed 2026-08-19)
+      lidar_time_offset: 0.0
+      exposure_time_init: 0.0
+
+    preprocess:
+      point_filter_num: 2       # ~48k pts/scan raw -> ~24k used
+      filter_size_surf: 0.15
+      lidar_type: 0             # generic PointCloud2; float64 "timestamp" field -> deskew
+      scan_line: 128
+      blind: 0.5                # drop returns closer than 0.5 m (robot body)
+
+    vio:
+      max_iterations: 5
+      outlier_threshold: 1000
+      img_point_cov: 100
+      patch_size: 8
+      patch_pyrimid_level: 3
+      normal_en: true
+      raycast_en: false
+      inverse_composition_en: false
+      exposure_estimate_en: true    # real camera with auto exposure
+      inv_expo_cov: 0.1
+
+    imu:
+      imu_en: true
+      imu_int_frame: 30
+      acc_cov: 0.5
+      gyr_cov: 0.3
+      b_acc_cov: 0.0001
+      b_gyr_cov: 0.0001
+
+    lio:
+      max_iterations: 5
+      dept_err: 0.02
+      beam_err: 0.05
+      min_eigen_value: 0.0025
+      voxel_size: 0.5
+      max_layer: 2
+      max_points_num: 50
+      layer_init_num: [5, 5, 5, 5, 5]
+
+    local_map:
+      map_sliding_en: false
+      half_map_size: 100
+      sliding_thresh: 8
+
+    uav:
+      imu_rate_odom: false
+      gravity_align_en: false
+
+    publish:
+      dense_map_en: true
+      pub_effect_point_en: false
+      pub_plane_en: false
+      pub_scan_num: 1
+      blind_rgb_points: 0.0
+
+    evo:
+      seq_name: "m20_real"
+      pose_output_en: false
+
+    pcd_save:
+      pcd_save_en: false
+      type: 0                   # 0: World Frame, 1: Body Frame
+      colmap_output_en: false
+      filter_size_pcd: 0.15
+      interval: -1
+
+    image_save:
+      img_save_en: false
+      interval: 1
+
+    octomap:
+      enable: false
+      resolution: 0.1
+      hit: 0.7
+      miss: 0.4
+      min: 0.2
+      max: 0.97
+      max_range: 20.0
+      map_pub_period: 1.0
+      map_pub_voxel_size: 0.0
+      temp_map_file_path: ""

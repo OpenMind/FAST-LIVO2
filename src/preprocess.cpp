@@ -100,8 +100,10 @@ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &ms
 
 // Generic sensor_msgs/PointCloud2 input: only x/y/z are required. Used for LiDARs whose
 // driver publishes no ring/timestamp fields, e.g. the Isaac Sim RTX LiDAR. An optional
-// float32 "time"/"t" field (per-point offset in seconds) is used for deskewing; without
-// it every point of a scan is stamped with the scan time and deskewing is disabled.
+// float32 "time"/"t" field (per-point offset in seconds) or a float64 "timestamp" field
+// (absolute time in seconds, e.g. the DeepRobotics M20 front LiDAR) is used for
+// deskewing; without either, every point of a scan is stamped with the scan time and
+// deskewing is disabled.
 void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
@@ -115,15 +117,18 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
   pl_surf.reserve(plsize);
 
   int time_offset = -1;
+  int timestamp_offset = -1;
   int intensity_offset = -1;
   for (const auto &f : msg->fields)
   {
     if ((f.name == "time" || f.name == "t") && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
       time_offset = static_cast<int>(f.offset);
+    else if (f.name == "timestamp" && f.datatype == sensor_msgs::msg::PointField::FLOAT64 && f.count == 1)
+      timestamp_offset = static_cast<int>(f.offset);
     else if (f.name == "intensity" && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
       intensity_offset = static_cast<int>(f.offset);
   }
-  if (time_offset < 0)
+  if (time_offset < 0 && timestamp_offset < 0)
   {
     static bool warned = false;
     if (!warned)
@@ -132,6 +137,12 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
       printf("[ Preprocess ] Cloud has no per-point time field; scan deskew is disabled.\n");
     }
   }
+
+  // Absolute float64 timestamps are converted to offsets from the first point of the
+  // scan (which matches the message header stamp for drivers that stamp at scan start).
+  double time_head = 0.0;
+  if (timestamp_offset >= 0)
+    std::memcpy(&time_head, msg->data.data() + timestamp_offset, sizeof(double));
 
   int valid_num = 0;
   for (int i = 0; i < plsize; i++)
@@ -157,6 +168,12 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
       float dt = 0.f;
       std::memcpy(&dt, raw + time_offset, sizeof(dt));
       added_pt.curvature = dt * 1000.f; // curvature carries the offset time in ms
+    }
+    else if (timestamp_offset >= 0)
+    {
+      double ts = 0.0;
+      std::memcpy(&ts, raw + timestamp_offset, sizeof(ts));
+      added_pt.curvature = static_cast<float>((ts - time_head) * 1000.0);
     }
 
     if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z < blind_sqr) continue;

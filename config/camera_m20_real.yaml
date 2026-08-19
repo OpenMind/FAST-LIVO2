@@ -1,0 +1,18 @@
+/**:
+  ros__parameters:
+    # M20 front camera, /camera/front/image_raw (mono8, 1280x720 @ 30 Hz).
+    # Intrinsics from FAST-Calib output/single_calib_result.txt (SM_USB_107X_1,
+    # plumb-bob distortion). scale 0.5 processes at 640x360 for real-time VIO;
+    # set to 1.0 for full resolution if CPU allows.
+    cam_model: Pinhole
+    cam_width: 1280
+    cam_height: 720
+    scale: 0.5
+    cam_fx: 619.977
+    cam_fy: 625.277
+    cam_cx: 586.32
+    cam_cy: 339.903
+    cam_d0: -0.291149
+    cam_d1: 0.05776
+    cam_d2: -0.006811
+    cam_d3: 0.001601
