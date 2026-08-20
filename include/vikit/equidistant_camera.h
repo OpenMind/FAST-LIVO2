@@ -35,7 +35,7 @@ public:
   virtual double cx() const override { return cx_; }
   virtual double cy() const override { return cy_; }
 
-  void undistortImage(const cv::Mat &raw, cv::Mat &rectified) const;
+  void undistortImage(const cv::Mat &raw, cv::Mat &rectified) const override;
 
 private:
   double fx_, fy_;

@@ -107,6 +107,12 @@
       pub_plane_en: false
       pub_scan_num: 1
       blind_rgb_points: 0.0
+      # Rows to drop off the bottom of the processed image (scale-applied
+      # resolution, i.e. cam_height * scale from camera_m20_real.yaml, so
+      # 360 rows at scale 0.5) before coloring the point cloud, so the
+      # robot's own foot in the camera's lower FOV never gets painted onto
+      # the map. Raise this if the foot is still visible in the colored map.
+      crop_bottom_px: 45
 
     evo:
       seq_name: "m20_real"

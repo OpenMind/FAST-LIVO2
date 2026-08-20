@@ -123,6 +123,7 @@ void LIVMapper::readParameters()
   ros_params::get(this, "debug.frame_cnt", frame_cnt, 6);
 
   ros_params::get(this, "publish.blind_rgb_points", blind_rgb_points, 0.01);
+  ros_params::get(this, "publish.crop_bottom_px", crop_bottom_px, 0);
   ros_params::get(this, "publish.pub_scan_num", pub_scan_num, 1);
   ros_params::get(this, "publish.pub_effect_point_en", pub_effect_point_en, false);
   ros_params::get(this, "publish.dense_map_en", dense_map_en, false);
@@ -255,6 +256,7 @@ void LIVMapper::initializeSubscribersAndPublishers()
   pubLaserCloudDynDbg = this->create_publisher<sensor_msgs::msg::PointCloud2>("/dyn_obj_dbg_hist", 100);
   mavros_pose_publisher = this->create_publisher<geometry_msgs::msg::PoseStamped>("/mavros/vision_pose/pose", 10);
   pubImage = image_transport::create_publisher(this, "/rgb_img");
+  pubUndistortedImage = image_transport::create_publisher(this, "/undistorted_camera");
   pubImuPropOdom = this->create_publisher<nav_msgs::msg::Odometry>("/LIVO2/imu_propagate", 10000);
   imu_prop_timer = this->create_wall_timer(std::chrono::milliseconds(4), std::bind(&LIVMapper::imu_prop_callback, this));
   voxelmap_manager->voxel_map_pub_ = this->create_publisher<visualization_msgs::msg::MarkerArray>("/planes", 10000);
@@ -453,6 +455,7 @@ void LIVMapper::handleVIO()
 
   publish_frame_world(pubLaserCloudFullRes, vio_manager);
   publish_img_rgb(pubImage, vio_manager);
+  publish_undistorted_img(pubUndistortedImage, vio_manager);
 
   euler_cur = RotMtoEuler(_state.rot_end);
   fout_out << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
@@ -1283,6 +1286,25 @@ void LIVMapper::publish_img_rgb(const image_transport::Publisher &pubImage, VIOM
   pubImage.publish(out_msg.toImageMsg());
 }
 
+// Undistorted view of the same frame used for point-cloud coloring, with a
+// red line marking where crop_bottom_px cuts off the bottom of the frame,
+// so the crop amount can be checked visually (e.g. against the robot's foot).
+void LIVMapper::publish_undistorted_img(const image_transport::Publisher &pubUndistortedImage, VIOManagerPtr vio_manager)
+{
+  if (vio_manager->img_undistort.empty()) return;
+  cv::Mat img_undistort = vio_manager->img_undistort.clone();
+  if (crop_bottom_px > 0)
+  {
+    int crop_row = img_undistort.rows - crop_bottom_px;
+    cv::line(img_undistort, cv::Point(0, crop_row), cv::Point(img_undistort.cols, crop_row), cv::Scalar(0, 0, 255), 2);
+  }
+  cv_bridge::CvImage out_msg;
+  out_msg.header.stamp = currentStamp();
+  out_msg.encoding = sensor_msgs::image_encodings::BGR8;
+  out_msg.image = img_undistort;
+  pubUndistortedImage.publish(out_msg.toImageMsg());
+}
+
 // Provide output format for LiDAR-visual BA
 void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr &pubLaserCloudFullRes, VIOManagerPtr vio_manager)
 {
@@ -1312,7 +1334,8 @@ void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::Po
         V3D pf(vio_manager->new_frame_->w2f(p_w)); if (pf[2] < 0) continue;
         V2D pc(vio_manager->new_frame_->w2c(p_w));
 
-        if (vio_manager->new_frame_->cam_->isInFrame(pc.cast<int>(), 3)) // 100
+        if (vio_manager->new_frame_->cam_->isInFrame(pc.cast<int>(), 3) &&
+            pc[1] < vio_manager->new_frame_->cam_->height() - crop_bottom_px) // 100
         {
           V3F pixel = vio_manager->getInterpolatedPixel(img_rgb, pc);
           pointRGB.r = pixel[2];
