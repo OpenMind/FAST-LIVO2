@@ -630,6 +630,11 @@ void LIVMapper::savePCD()
     return;
   }
 
+  // Block the mapping loop's appends for the whole filter+write: a mid-run
+  // /map_save otherwise races the accumulation and segfaults. Mapping stalls
+  // for the duration of the write; buffered sensor data is processed afterwards.
+  std::lock_guard<std::mutex> lock(pcl_wait_save_mutex);
+
   if (pcd_save_en && (pcl_wait_save->points.size() > 0 || pcl_wait_save_intensity->points.size() > 0) && pcd_save_interval < 0)
   {
     std::string raw_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_raw_points.pcd";
@@ -1351,6 +1356,7 @@ void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::Po
 
   if (pcd_save_en)
   {
+    std::lock_guard<std::mutex> lock(pcl_wait_save_mutex);
     static int scan_wait_num = 0;
 
     switch (pcd_save_type)

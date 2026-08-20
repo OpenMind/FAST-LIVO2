@@ -32,9 +32,16 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")
   endif()
   add_definitions(-DARM_ARCH)
 else()
-  # x86-64 (Intel/AMD) optimizations
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops")
-  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops")
+  # x86-64 (Intel/AMD) optimizations.
+  # NO -march=native: it enables AVX, which makes Eigen's heap allocator switch to
+  # its "handmade" aligned scheme (EIGEN_DEFAULT_ALIGN_BYTES = max(ideal, user cap),
+  # so EIGEN_MAX_ALIGN_BYTES=16 cannot override it). The system libpcl is built
+  # without AVX and uses plain malloc/free, so a pcl cloud buffer allocated inside
+  # libpcl (e.g. by pcl::VoxelGrid::filter in savePCD) and freed in this binary
+  # frees a garbage pointer -> SIGSEGV on /map_save. -mtune=native keeps CPU-specific
+  # scheduling without changing the ISA.
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mtune=native -funroll-loops")
+  message(STATUS "Using general x86 optimizations: -O3 -mtune=native -funroll-loops")
   add_definitions(-DX86_ARCH)
 endif()
 
