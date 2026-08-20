@@ -35,12 +35,15 @@
                     0.0, -1.0, 0.0,
                     1.0,  0.0, 0.0]
       # Camera <- LiDAR: p_cam = Rcl * p_lidar + Pcl.
-      # From FAST-Calib, output/single_calib_result.txt (2026-08-18, RMSE 4.8 mm,
-      # verified by projecting the cloud onto the image).
-      Rcl: [  0.012546, -0.978501, -0.205861,
-              0.938667, -0.059425,  0.339666,
-             -0.344597, -0.197496,  0.917741]
-      Pcl: [0.268085, 0.169148, 0.350226]
+      # From FAST-Calib multi-scene solve (2026-08-19, 3 board poses at
+      # 1.45/1.98/2.36 m, joint RMSE 19.6 mm, verified by projecting the live
+      # cloud onto the live image with the equidistant fisheye model).
+      # Replaces the 2026-08-18 calibration, which described the old
+      # (pre-fisheye) camera stream.
+      Rcl: [  0.009363,  0.999632,  0.025459,
+             -0.999643,  0.009995, -0.024787,
+             -0.025033, -0.025218,  0.999369]
+      Pcl: [-0.002616, 0.057552, -0.118399]
 
     time_offset:
       imu_time_offset: 0.0
