@@ -373,6 +373,18 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
         offs_t = prop_end_time - prop_beg_time;
       }
 
+      // A sensor dropout (e.g. the robot's network link going down while it
+      // keeps walking) leaves a multi-second hole between consecutive IMU
+      // samples; dead-reckoning across it teleports the state far off the map
+      // and the filter never recovers. Clamp the step so the pose holds still
+      // through the hole and the next scans re-localize against the map.
+      if (dt > 0.5)
+      {
+        RCLCPP_WARN(rclcpp::get_logger("fast_livo"),
+                    "[ IMU ] %.2f s gap between IMU samples (sensor dropout?) -- clamping propagation step, pose held.", dt);
+        dt = 0.005;
+      }
+
       dt_all += dt;
       // printf("[ LIO Propagation ] dt: %lf \n", dt);
 
