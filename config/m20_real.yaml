@@ -30,7 +30,8 @@
       # From the robot's /tf_static: base_link -> lidar_front is (0.32028, 0, -0.013)
       # with quaternion (0.7071, 0, 0.7071, 0), i.e. exactly this matrix. The IMU
       # (frame imu_link) sits at base_link with no offset, same as in the simulator.
-      extrinsic_T: [0.32028, 0.0, -0.013]
+      # extrinsic_T: [0.32028, 0.0, -0.013]
+      extrinsic_T: [0.25708, 0.0268, 0.0305]
       extrinsic_R: [0.0,  0.0, 1.0,
                     0.0, -1.0, 0.0,
                     1.0,  0.0, 0.0]
@@ -64,8 +65,8 @@
       # frames passed the permissive outlier check (was 1000) and corrupted the
       # state. LIO-only (img_en: 0) was stable, so reject blurred patches and
       # down-weight visual residuals vs. LiDAR (img_point_cov was 100).
-      outlier_threshold: 10  # 100
-      img_point_cov: 1000 # 300
+      outlier_threshold: 1  # 100
+      img_point_cov: 10000 # 300
       patch_size: 8
       patch_pyrimid_level: 3
       normal_en: true
