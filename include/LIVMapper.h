@@ -69,6 +69,7 @@ public:
   void publish_effect_world(const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr &pubLaserCloudEffect,
                             const std::vector<PointToPlane> &ptpl_list);
   void publish_octomap_map();
+  void publish_accum_map();
   void publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr &pubOdomAftMapped);
   void publish_mavros(const rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr &mavros_pose_publisher);
   void publish_path(const rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr &pubPath);
@@ -113,8 +114,32 @@ public:
   double map_pub_period = 1.0;
   double map_pub_voxel_size = 0.0;
   std::string temp_map_file_path;
+  /* Where savePCD() writes all_raw_points.pcd / all_downsampled_points.pcd.
+     Empty falls back to ROOT_DIR/Log/pcd/, which is the package's source
+     tree -- fine for bag replay, useless to a caller outside the container,
+     so deployments point this at a known location instead. */
+  std::string pcd_output_dir;
   PointCloudXYZI::Ptr octomap_latest_cloud;
   std::mutex octomap_cloud_mutex;
+
+  /* Bounded, accumulated colored map republished on /Laser_map for remote
+     viewers (the OM1 portal). Unlike pcl_wait_save, which is append-only so the
+     saved PCD stays a true raw record, this cloud is voxel-filtered in place on
+     every publish: revisiting an already-mapped voxel collapses into the
+     existing point, so its memory tracks explored volume rather than elapsed
+     time. Disabled when octomap_en, which drives /Laser_map itself. */
+  bool map_pub_en = false;
+  int map_pub_max_points = 150000;
+  double map_pub_voxel_size_min = 0.1;
+  /* Kept separate from octomap's map_pub_period so either publisher can be
+     paced independently; only one of the two ever owns /Laser_map. */
+  double accum_map_pub_period = 1.0;
+  /* Grows monotonically: once the map has been coarsened to keep it under
+     map_pub_max_points, re-filtering at a finer leaf cannot recover the detail,
+     so restarting from the minimum each cycle would only waste a full pass. */
+  double map_pub_leaf = 0.1;
+  PointCloudXYZRGB::Ptr pcl_accum_map;
+  std::mutex pcl_accum_map_mutex;
 
   StatesGroup imu_propagate, latest_ekf_state;
 
@@ -215,6 +240,7 @@ public:
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr mavros_pose_publisher;
   rclcpp::TimerBase::SharedPtr imu_prop_timer;
   rclcpp::TimerBase::SharedPtr map_pub_timer;
+  rclcpp::TimerBase::SharedPtr accum_map_pub_timer;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr map_save_srv;
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster;
 

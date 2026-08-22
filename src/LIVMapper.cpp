@@ -41,6 +41,7 @@ LIVMapper::LIVMapper(const rclcpp::NodeOptions &options)
   pcl_wait_save.reset(new PointCloudXYZRGB());
   pcl_wait_save_intensity.reset(new PointCloudXYZI());
   octomap_latest_cloud.reset(new PointCloudXYZI());
+  pcl_accum_map.reset(new PointCloudXYZRGB());
   voxelmap_manager.reset(new VoxelMapManager(voxel_config, voxel_map));
   vio_manager.reset(new VIOManager());
   root_dir = ROOT_DIR;
@@ -115,6 +116,8 @@ void LIVMapper::readParameters()
 
   ros_params::get(this, "pcd_save.colmap_output_en", colmap_output_en, false);
   ros_params::get(this, "pcd_save.filter_size_pcd", filter_size_pcd, 0.5);
+  ros_params::get(this, "pcd_save.output_dir", pcd_output_dir, std::string(""));
+  if (pcd_output_dir.empty()) pcd_output_dir = std::string(ROOT_DIR) + "Log/pcd";
   ros_params::get(this, "extrin_calib.extrinsic_T", extrinT, vector<double>(3, 0.0));
   ros_params::get(this, "extrin_calib.extrinsic_R", extrinR, vector<double>{1, 0, 0, 0, 1, 0, 0, 0, 1});
   ros_params::get(this, "extrin_calib.Pcl", cameraextrinT, vector<double>(3, 0.0));
@@ -128,6 +131,20 @@ void LIVMapper::readParameters()
   ros_params::get(this, "publish.pub_effect_point_en", pub_effect_point_en, false);
   ros_params::get(this, "publish.dense_map_en", dense_map_en, false);
   ros_params::get(this, "publish.pub_body_frame_en", pub_body_frame_en, false);
+
+  /* Accumulated colored map on /Laser_map, for remote viewers that cannot
+     subscribe to the per-frame /cloud_registered deltas. */
+  ros_params::get(this, "publish.map_pub_en", map_pub_en, false);
+  ros_params::get(this, "publish.map_pub_max_points", map_pub_max_points, 150000);
+  ros_params::get(this, "publish.map_pub_voxel_size_min", map_pub_voxel_size_min, 0.1);
+  ros_params::get(this, "publish.map_pub_period", accum_map_pub_period, 1.0);
+  map_pub_leaf = map_pub_voxel_size_min;
+  if (map_pub_en && !img_en)
+  {
+    RCLCPP_WARN(this->get_logger(),
+                "[MAP_PUB] publish.map_pub_en is set but common.img_en is 0: there is no colour to "
+                "accumulate, so /Laser_map will stay silent.");
+  }
 
   /* OctoMap based dynamic object removal: the launch file spawns an octomap_server
      node fed with /cloud_registered_body; its ray casting clears the voxels that a
@@ -275,6 +292,15 @@ void LIVMapper::initializeSubscribersAndPublishers()
         "/octomap_point_cloud_centers", 1, std::bind(&LIVMapper::octomap_cloud_cbk, this, std::placeholders::_1));
     map_pub_timer = this->create_wall_timer(std::chrono::duration<double>(map_pub_period), std::bind(&LIVMapper::publish_octomap_map, this));
   }
+  else if (map_pub_en)
+  {
+    RCLCPP_INFO(this->get_logger(),
+                "[MAP_PUB] Publishing the accumulated colored map on /Laser_map every %.2f s "
+                "(min leaf %.3f m, cap %d points).",
+                accum_map_pub_period, map_pub_voxel_size_min, map_pub_max_points);
+    accum_map_pub_timer =
+        this->create_wall_timer(std::chrono::duration<double>(accum_map_pub_period), std::bind(&LIVMapper::publish_accum_map, this));
+  }
 }
 
 void LIVMapper::octomap_cloud_cbk(const sensor_msgs::msg::PointCloud2::ConstSharedPtr msg)
@@ -302,6 +328,42 @@ void LIVMapper::publish_octomap_map()
     PointCloudXYZI::Ptr filtered(new PointCloudXYZI());
     filter.filter(*filtered);
     cloud = filtered;
+  }
+
+  sensor_msgs::msg::PointCloud2 map_msg;
+  pcl::toROSMsg(*cloud, map_msg);
+  map_msg.header.stamp = currentStamp();
+  map_msg.header.frame_id = "camera_init";
+  pubLaserCloudMap->publish(map_msg);
+}
+
+void LIVMapper::publish_accum_map()
+{
+  PointCloudXYZRGB::Ptr cloud(new PointCloudXYZRGB());
+  {
+    std::lock_guard<std::mutex> lock(pcl_accum_map_mutex);
+    if (pcl_accum_map->empty()) return;
+
+    /* Filter in place: the accumulator is replaced by its own downsampled self,
+       so points from a revisited voxel merge into the one already there instead
+       of growing the cloud. VoxelGrid averages the RGB channels of the merged
+       points (via CentroidPoint's AccumulatorRGBA), which also smooths the
+       colour of a surface seen under several exposures. */
+    pcl::VoxelGrid<PointTypeRGB> filter;
+    for (int attempt = 0; attempt < 5; ++attempt)
+    {
+      PointCloudXYZRGB::Ptr filtered(new PointCloudXYZRGB());
+      filter.setLeafSize(map_pub_leaf, map_pub_leaf, map_pub_leaf);
+      filter.setInputCloud(pcl_accum_map);
+      filter.filter(*filtered);
+      pcl_accum_map = filtered;
+      if ((int)pcl_accum_map->size() <= map_pub_max_points) break;
+      /* Still over budget: coarsen and try again. map_pub_leaf is a member, so
+         the growth persists across publishes and the ladder has no ceiling --
+         a large enough map keeps coarsening instead of blowing past the cap. */
+      map_pub_leaf *= 1.5;
+    }
+    *cloud = *pcl_accum_map;
   }
 
   sensor_msgs::msg::PointCloud2 map_msg;
@@ -342,7 +404,7 @@ void LIVMapper::map_save_cbk(const std_srvs::srv::Trigger::Request::SharedPtr /*
   }
   savePCD();
   res->success = true;
-  res->message = "Map saved to " + std::string(ROOT_DIR) + "Log/pcd/";
+    res->message = "Map saved to " + pcd_output_dir + "/";
 }
 
 void LIVMapper::handleFirstFrame() 
@@ -640,8 +702,9 @@ void LIVMapper::savePCD()
 
   if (pcd_save_en && (pcl_wait_save->points.size() > 0 || pcl_wait_save_intensity->points.size() > 0) && pcd_save_interval < 0)
   {
-    std::string raw_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_raw_points.pcd";
-    std::string downsampled_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_downsampled_points.pcd";
+    std::filesystem::create_directories(pcd_output_dir);
+    std::string raw_points_dir = pcd_output_dir + "/all_raw_points.pcd";
+    std::string downsampled_points_dir = pcd_output_dir + "/all_downsampled_points.pcd";
     pcl::PCDWriter pcd_writer;
 
     if (img_en)
@@ -1364,6 +1427,17 @@ void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::Po
   laserCloudmsg.header.stamp = currentStamp();
   laserCloudmsg.header.frame_id = "camera_init";
   pubLaserCloudFullRes->publish(laserCloudmsg);
+
+  /* Feed the bounded accumulator that publish_accum_map() republishes on
+     /Laser_map. Only the coloured cloud is accumulated: in LIO-only modes there
+     is nothing to colour, and readParameters() warns that /Laser_map will stay
+     silent. Appending here (rather than filtering here) keeps the mapping loop
+     cheap -- the voxel pass runs on the publish timer, not per frame. */
+  if (map_pub_en && !octomap_en && laserCloudWorldRGB->size() > 0)
+  {
+    std::lock_guard<std::mutex> lock(pcl_accum_map_mutex);
+    *pcl_accum_map += *laserCloudWorldRGB;
+  }
 
   /**************** save map ****************/
   /* 1. make sure you have enough memories

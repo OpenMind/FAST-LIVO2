@@ -113,6 +113,16 @@
       # robot's own foot in the camera's lower FOV never gets painted onto
       # the map. Raise this if the foot is still visible in the colored map.
       crop_bottom_px: 45
+      # Accumulated colored map republished on /Laser_map for the OM1 portal's
+      # live view. The accumulator is voxel-filtered in place on every publish,
+      # so its size tracks explored volume, not session length; the saved PCD is
+      # unaffected and stays a true raw record. Period is deliberately slow --
+      # an accumulated map barely changes second to second, and the orchestrator
+      # currently forwards it to the portal as JSON.
+      map_pub_en: true
+      map_pub_period: 1.0
+      map_pub_voxel_size_min: 0.1
+      map_pub_max_points: 150000
 
     evo:
       seq_name: "m20_real"
@@ -123,6 +133,10 @@
       type: 0                   # 0: World Frame, 1: Body Frame
       colmap_output_en: false
       filter_size_pcd: 0.15
+      # Written by the /map_save service. Kept off the package's source tree
+      # so the OM1 orchestrator, which runs outside this package, has a stable
+      # path to collect <output_dir>/all_{raw,downsampled}_points.pcd from.
+      output_dir: "/tmp/fast_livo_map"
       interval: -1
 
     image_save:
