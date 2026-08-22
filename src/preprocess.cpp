@@ -1,4 +1,4 @@
-/* 
+/*
 This file is part of FAST-LIVO2: Fast, Direct LiDAR-Inertial-Visual Odometry.
 
 Developer: Chunran Zheng <zhengcr@connect.hku.hk>
@@ -98,10 +98,6 @@ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &ms
   *pcl_out = pl_surf;
 }
 
-// Generic sensor_msgs/PointCloud2 input: only x/y/z are required. Used for LiDARs whose
-// driver publishes no ring/timestamp fields, e.g. the Isaac Sim RTX LiDAR. An optional
-// float32 "time"/"t" field (per-point offset in seconds) is used for deskewing; without
-// it every point of a scan is stamped with the scan time and deskewing is disabled.
 void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
@@ -115,15 +111,18 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
   pl_surf.reserve(plsize);
 
   int time_offset = -1;
+  int timestamp_offset = -1;
   int intensity_offset = -1;
   for (const auto &f : msg->fields)
   {
     if ((f.name == "time" || f.name == "t") && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
       time_offset = static_cast<int>(f.offset);
+    else if (f.name == "timestamp" && f.datatype == sensor_msgs::msg::PointField::FLOAT64 && f.count == 1)
+      timestamp_offset = static_cast<int>(f.offset);
     else if (f.name == "intensity" && f.datatype == sensor_msgs::msg::PointField::FLOAT32 && f.count == 1)
       intensity_offset = static_cast<int>(f.offset);
   }
-  if (time_offset < 0)
+  if (time_offset < 0 && timestamp_offset < 0)
   {
     static bool warned = false;
     if (!warned)
@@ -132,6 +131,10 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
       printf("[ Preprocess ] Cloud has no per-point time field; scan deskew is disabled.\n");
     }
   }
+
+  double time_head = 0.0;
+  if (timestamp_offset >= 0)
+    std::memcpy(&time_head, msg->data.data() + timestamp_offset, sizeof(double));
 
   int valid_num = 0;
   for (int i = 0; i < plsize; i++)
@@ -157,6 +160,12 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
       float dt = 0.f;
       std::memcpy(&dt, raw + time_offset, sizeof(dt));
       added_pt.curvature = dt * 1000.f; // curvature carries the offset time in ms
+    }
+    else if (timestamp_offset >= 0)
+    {
+      double ts = 0.0;
+      std::memcpy(&ts, raw + timestamp_offset, sizeof(ts));
+      added_pt.curvature = static_cast<float>((ts - time_head) * 1000.0);
     }
 
     if (added_pt.x * added_pt.x + added_pt.y * added_pt.y + added_pt.z * added_pt.z < blind_sqr) continue;
@@ -626,10 +635,10 @@ void Preprocess::Pandar128_handler(const sensor_msgs::msg::PointCloud2::ConstSha
   {
     return a.curvature < b.curvature;
   };
-  
+
   // sort the points using the comparison function
   std::sort(pl_surf.points.begin(), pl_surf.points.end(), comparePoints);
-  
+
   // cout << GREEN << "pl_surf.points[0].timestamp: " << pl_surf.points[0].curvature << RESET << endl;
   // cout << GREEN << "pl_surf.points[1000].timestamp: " << pl_surf.points[1000].curvature << RESET << endl;
   // cout << GREEN << "pl_surf.points[5000].timestamp: " << pl_surf.points[5000].curvature << RESET << endl;

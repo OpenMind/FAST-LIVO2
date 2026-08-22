@@ -32,9 +32,8 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")
   endif()
   add_definitions(-DARM_ARCH)
 else()
-  # x86-64 (Intel/AMD) optimizations
-  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -march=native -mtune=native -funroll-loops")
-  message(STATUS "Using general x86 optimizations: -O3 -march=native -mtune=native -funroll-loops")
+  set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -mtune=native -funroll-loops")
+  message(STATUS "Using general x86 optimizations: -O3 -mtune=native -funroll-loops")
   add_definitions(-DX86_ARCH)
 endif()
 
@@ -69,7 +68,6 @@ endif()
 
 find_package(mimalloc QUIET)
 
-# ---------------------------- ROS 2 dependencies ---------------------------- #
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(builtin_interfaces REQUIRED)
@@ -177,7 +175,6 @@ if(mimalloc_FOUND)
   target_link_libraries(fastlivo_mapping mimalloc)
 endif()
 
-# ---------------------------------- Install --------------------------------- #
 install(TARGETS fastlivo_mapping
   DESTINATION lib/${PROJECT_NAME}
 )

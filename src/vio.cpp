@@ -1768,7 +1768,7 @@ void VIOManager::dumpDataForColmap()
   std::string image_path = std::string(ROOT_DIR) + "Log/Colmap/images/" + cnt_str + ".png";
   
   cv::Mat img_rgb_undistort;
-  pinhole_cam->undistortImage(img_rgb, img_rgb_undistort);
+  cam->undistortImage(img_rgb, img_rgb_undistort);
   cv::imwrite(image_path, img_rgb_undistort);
   
   Eigen::Quaterniond q(new_frame_->T_f_w_.rotation_matrix());
@@ -1792,6 +1792,7 @@ void VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unor
   }
   img_rgb = img.clone();
   img_cp = img.clone();
+  cam->undistortImage(img_rgb, img_undistort);
   // img_test = img.clone();
 
   if (img.channels() == 3) cv::cvtColor(img, img, CV_BGR2GRAY);

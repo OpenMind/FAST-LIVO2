@@ -41,6 +41,8 @@ public:
   virtual double cx() const = 0;
   virtual double cy() const = 0;
 
+  virtual void undistortImage(const cv::Mat &raw, cv::Mat &rectified) const = 0;
+
   inline int width() const { return width_; }
   inline int height() const { return height_; }
 
