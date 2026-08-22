@@ -82,6 +82,8 @@ void LIVMapper::readParameters()
   ros_params::get(this, "vio.patch_pyrimid_level", patch_pyrimid_level, 3);
   ros_params::get(this, "vio.patch_size", patch_size, 8);
   ros_params::get(this, "vio.outlier_threshold", outlier_threshold, 1000.0);
+  ros_params::get(this, "vio.vio_update_en", vio_update_en, true);
+  ros_params::get(this, "common.img_min_interval", img_min_interval, 0.02);
 
   ros_params::get(this, "time_offset.exposure_time_init", exposure_time_init, 0.0);
   ros_params::get(this, "time_offset.img_time_offset", img_time_offset, 0.0);
@@ -157,6 +159,7 @@ void LIVMapper::initializeComponents()
   vio_manager->grid_size = grid_size;
   vio_manager->patch_size = patch_size;
   vio_manager->outlier_threshold = outlier_threshold;
+  vio_manager->vio_update_en = vio_update_en;
   vio_manager->setImuToLidarExtrinsic(extT, extR);
   vio_manager->setLidarToCameraExtrinsic(cameraextrinR, cameraextrinT);
   vio_manager->state = &_state;
@@ -1016,9 +1019,9 @@ void LIVMapper::img_cbk(const sensor_msgs::msg::Image::ConstSharedPtr msg_in)
 
   double img_time_correct = msg_header_time; // last_timestamp_lidar + 0.105;
 
-  if (img_time_correct - last_timestamp_img < 0.02)
+  if (img_time_correct - last_timestamp_img < img_min_interval)
   {
-    RCLCPP_WARN(rclcpp::get_logger("fast_livo"), "Image need Jumps: %.6f", img_time_correct);
+    RCLCPP_DEBUG(rclcpp::get_logger("fast_livo"), "Image dropped by throttle (min interval %.3f s): %.6f", img_min_interval, img_time_correct);
     mtx_buffer.unlock();
     sig_buffer.notify_all();
     return;

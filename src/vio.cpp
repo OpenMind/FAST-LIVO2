@@ -1808,7 +1808,7 @@ void VIOManager::processFrame(cv::Mat &img, vector<pointWithVar> &pg, const unor
 
   double t2 = omp_get_wtime();
 
-  computeJacobianAndUpdateEKF(img);
+  if (vio_update_en) computeJacobianAndUpdateEKF(img);
 
   double t3 = omp_get_wtime();
 

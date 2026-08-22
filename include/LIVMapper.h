@@ -143,6 +143,8 @@ public:
   bool is_first_frame = false;
   int grid_size, patch_size, grid_n_width, grid_n_height, patch_pyrimid_level;
   double outlier_threshold;
+  bool vio_update_en = true;
+  double img_min_interval = 0.02;
   double plot_time;
   int frame_cnt;
   double img_time_offset = 0.0;

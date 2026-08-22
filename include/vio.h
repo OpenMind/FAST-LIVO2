@@ -99,6 +99,9 @@ public:
   vector<float> patch_buffer;
   bool normal_en, inverse_composition_en, exposure_estimate_en, raycast_en, has_ref_patch_cache;
   bool ncc_en = false, colmap_output_en = false;
+  // false -> render-only VIO: images still color the map and maintain the
+  // visual sparse map, but never update the ESIKF state (pose comes from LIO alone).
+  bool vio_update_en = true;
 
   int width, height, grid_n_width, grid_n_height, length;
   double image_resize_factor;

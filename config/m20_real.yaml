@@ -23,6 +23,12 @@
       imu_topic: "/IMU"
       img_en: 1                 # 0 -> LiDAR-inertial only (no camera, no colored map)
       lidar_en: 1
+      # Camera runs at 30 Hz but every accepted image cuts the 10 Hz LiDAR scan
+      # into a sub-scan for the LIO update (sync_packages, LIVO mode), starving
+      # the LiDAR ESIKF of geometry. 0.09 s keeps ~1 image per LiDAR scan
+      # (~10 Hz), so LIO updates see near-full scans while the map still gets
+      # colored. Set to 0.02 to restore the old accept-everything behavior.
+      img_min_interval: 0.09
       ros_driver_bug_fix: false
 
     extrin_calib:
@@ -61,12 +67,17 @@
 
     vio:
       max_iterations: 5
-      # Stepping-rotation used to blow up the pose (2026-08-20): motion-blurred
-      # frames passed the permissive outlier check (was 1000) and corrupted the
-      # state. LIO-only (img_en: 0) was stable, so reject blurred patches and
-      # down-weight visual residuals vs. LiDAR (img_point_cov was 100).
-      outlier_threshold: 1  # 100
-      img_point_cov: 10000 # 300
+      # Render-only VIO (2026-08-21): stepping-rotation used to blow up the pose
+      # (motion blur corrupted the photometric ESIKF update; LIO-only was stable),
+      # so the camera now only colors the map and maintains the visual sparse map
+      # — it never updates the state. Pose comes from LIO alone, as with img_en: 0.
+      # Set back to true (with img_point_cov ~300, outlier_threshold ~100) to let
+      # vision aid localization again.
+      vio_update_en: false
+      # With vio_update_en: false these no longer touch the pose; outlier_threshold
+      # only gates which points enter the visual sparse map, so keep it moderate.
+      outlier_threshold: 100
+      img_point_cov: 300
       patch_size: 8
       patch_pyrimid_level: 3
       normal_en: true
