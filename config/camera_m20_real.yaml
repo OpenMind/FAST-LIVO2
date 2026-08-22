@@ -1,12 +1,5 @@
 /**:
   ros__parameters:
-    # M20 front camera, /camera/front/image_raw (rgb8, 1280x720 @ 30 Hz,
-    # raw fisheye stream from the m20_sdk camera UDP bridge).
-    # Intrinsics calibrated 2026-08-19 with the FAST-Calib ArUco board
-    # (30 views, equidistant model, RMS 1.28 px). The old SM_USB_107X_1
-    # pinhole values described the pre-2026-08-19 vendor stream and are
-    # invalid for this camera. scale 0.5 processes at 640x360 for real-time
-    # VIO (intrinsics are given at full resolution and scaled internally).
     cam_model: EquidistantCamera
     cam_width: 1280
     cam_height: 720

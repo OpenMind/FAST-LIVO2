@@ -1,4 +1,4 @@
-/* 
+/*
 This file is part of FAST-LIVO2: Fast, Direct LiDAR-Inertial-Visual Odometry.
 
 Developer: Chunran Zheng <zhengcr@connect.hku.hk>
@@ -224,9 +224,9 @@ void ImuProcess::Forward_without_imu(LidarMeasureGroup &meas, StatesGroup &state
         // Using rotation and translation to un-distort points
         V3D p_jk;
         p_jk = - state_inout.rot_end.transpose() * state_inout.vel_end * dt_j;
-  
+
         V3D P_compensate =  R_jk * P_j + p_jk;
-  
+
         /// save Undistorted points and their rotation
         it_pcl->x = P_compensate(0);
         it_pcl->y = P_compensate(1);
@@ -368,16 +368,10 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
       }
       else
       {
-        // printf("22 \n");
         dt = prop_end_time - get_time_sec(head->header.stamp);
         offs_t = prop_end_time - prop_beg_time;
       }
 
-      // A sensor dropout (e.g. the robot's network link going down while it
-      // keeps walking) leaves a multi-second hole between consecutive IMU
-      // samples; dead-reckoning across it teleports the state far off the map
-      // and the filter never recovers. Clamp the step so the pose holds still
-      // through the hole and the next scans re-localize against the map.
       if (dt > 0.5)
       {
         RCLCPP_WARN(rclcpp::get_logger("fast_livo"),

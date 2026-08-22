@@ -1,4 +1,4 @@
-/* 
+/*
 This file is part of FAST-LIVO2: Fast, Direct LiDAR-Inertial-Visual Odometry.
 
 Developer: Chunran Zheng <zhengcr@connect.hku.hk>
@@ -98,12 +98,6 @@ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &ms
   *pcl_out = pl_surf;
 }
 
-// Generic sensor_msgs/PointCloud2 input: only x/y/z are required. Used for LiDARs whose
-// driver publishes no ring/timestamp fields, e.g. the Isaac Sim RTX LiDAR. An optional
-// float32 "time"/"t" field (per-point offset in seconds) or a float64 "timestamp" field
-// (absolute time in seconds, e.g. the DeepRobotics M20 front LiDAR) is used for
-// deskewing; without either, every point of a scan is stamped with the scan time and
-// deskewing is disabled.
 void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
 {
   pl_surf.clear();
@@ -138,8 +132,6 @@ void Preprocess::default_handler(const sensor_msgs::msg::PointCloud2::ConstShare
     }
   }
 
-  // Absolute float64 timestamps are converted to offsets from the first point of the
-  // scan (which matches the message header stamp for drivers that stamp at scan start).
   double time_head = 0.0;
   if (timestamp_offset >= 0)
     std::memcpy(&time_head, msg->data.data() + timestamp_offset, sizeof(double));
@@ -643,10 +635,10 @@ void Preprocess::Pandar128_handler(const sensor_msgs::msg::PointCloud2::ConstSha
   {
     return a.curvature < b.curvature;
   };
-  
+
   // sort the points using the comparison function
   std::sort(pl_surf.points.begin(), pl_surf.points.end(), comparePoints);
-  
+
   // cout << GREEN << "pl_surf.points[0].timestamp: " << pl_surf.points[0].curvature << RESET << endl;
   // cout << GREEN << "pl_surf.points[1000].timestamp: " << pl_surf.points[1000].curvature << RESET << endl;
   // cout << GREEN << "pl_surf.points[5000].timestamp: " << pl_surf.points[5000].curvature << RESET << endl;

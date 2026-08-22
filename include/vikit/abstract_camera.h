@@ -41,8 +41,6 @@ public:
   virtual double cx() const = 0;
   virtual double cy() const = 0;
 
-  /// Remove lens distortion, mapping `raw` (this camera's own frame, same
-  /// resolution as width()/height()) into `rectified`.
   virtual void undistortImage(const cv::Mat &raw, cv::Mat &rectified) const = 0;
 
   inline int width() const { return width_; }
